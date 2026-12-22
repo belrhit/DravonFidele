@@ -1,0 +1,30 @@
+{
+  "name": "@fidelite/api",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "node --env-file-if-exists=../../.env ../../scripts/local.mjs check api && pnpm db:generate && tsc && node --env-file-if-exists=../../.env dist/main.js",
+    "start": "node --env-file-if-exists=../../.env ../../scripts/local.mjs check api && node --env-file-if-exists=../../.env dist/main.js",
+    "typecheck": "pnpm db:generate && tsc --noEmit",
+    "test": "pnpm db:generate && tsc && node --test test/*.test.mjs",
+    "build": "pnpm db:generate && tsc",
+    "db:generate": "CHECKPOINT_DISABLE=1 PRISMA_GENERATE_SKIP_AUTOINSTALL=1 prisma generate",
+    "db:migrate": "pnpm build && node --env-file=../../.env scripts/migrate.mjs deploy",
+    "db:status": "pnpm build && node --env-file=../../.env scripts/migrate.mjs status",
+    "test:db": "pnpm build && node --env-file=../../.env --test test/*.integration.mjs",
+    "platform:admin": "pnpm build && node --env-file=../../.env dist/platform/admin-cli.js"
+  },
+  "dependencies": {
+    "@nestjs/common": "11.1.27",
+    "@nestjs/core": "11.1.27",
+    "@nestjs/platform-express": "11.1.27",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.1",
+    "@prisma/client": "5.22.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.17",
+    "typescript": "5.9.3",
+    "prisma": "5.22.0"
+  }
+}

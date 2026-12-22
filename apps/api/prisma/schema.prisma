@@ -1,0 +1,417 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum MembershipRole {
+  owner
+  manager
+  employee
+
+  @@map("membership_role")
+}
+
+model Tenant {
+  id                   String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  legalName            String                @map("legal_name")
+  slug                 String                @unique
+  status               String
+  timezone             String
+  defaultLocale        String                @map("default_locale")
+  createdAt            DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  memberships          TenantMembership[]
+  locations            Location[]
+  subscriptions        Subscription[]
+  statusEvents         TenantStatusEvent[]
+  commercialOperations CommercialOperation[]
+  loyaltyPrograms      LoyaltyProgram[]
+
+  @@index([createdAt(sort: Desc), id])
+  @@index([status, createdAt(sort: Desc), id])
+  @@map("tenants")
+}
+
+model User {
+  id              String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  emailNormalized String                   @unique @map("email_normalized")
+  emailVerifiedAt DateTime?                @map("email_verified_at") @db.Timestamptz(3)
+  status          String
+  createdAt       DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+  memberships     TenantMembership[]
+  passwordHash    String?                  @map("password_hash")
+  sessions        AuthSession[]
+  emailTokens     EmailVerificationToken[]
+
+  platformAdmin          PlatformAdmin?
+  platformActions        PlatformAuditEvent[] @relation("PlatformActor")
+  platformTargets        PlatformAuditEvent[] @relation("PlatformTarget")
+  tenantStatusEvents     TenantStatusEvent[]
+  subscriptionsCreated   Subscription[]       @relation("SubscriptionCreator")
+  subscriptionsCancelled Subscription[]       @relation("SubscriptionCanceller")
+  paymentsRecorded       ManualPayment[]      @relation("PaymentRecorder")
+  paymentsVoided         ManualPayment[]      @relation("PaymentVoider")
+
+  @@map("users")
+}
+
+model TenantMembership {
+  tenantId                 String             @map("tenant_id") @db.Uuid
+  userId                   String             @map("user_id") @db.Uuid
+  invitedById              String?            @map("invited_by") @db.Uuid
+  role                     MembershipRole
+  status                   String
+  createdAt                DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  joinedAt                 DateTime?          @map("joined_at") @db.Timestamptz(3)
+  tenant                   Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user                     User               @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  invitedBy                TenantMembership?  @relation("MembershipInvitations", fields: [tenantId, invitedById], references: [tenantId, userId], onDelete: Restrict, onUpdate: Restrict)
+  invitations              TenantMembership[] @relation("MembershipInvitations")
+  publishedLoyaltyVersions LoyaltyVersion[]
+
+  @@id([tenantId, userId])
+  @@index([userId])
+  @@index([tenantId, invitedById])
+  @@map("tenant_memberships")
+}
+
+model Location {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  name      String
+  address   String?
+  timezone  String
+  status    String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  loyaltyVersions LoyaltyVersionLocation[]
+
+  @@unique([tenantId, id])
+  @@map("locations")
+}
+
+model AuthSession {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  tokenHash String    @unique @map("token_hash") @db.Char(64)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("auth_sessions")
+}
+
+model EmailVerificationToken {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  user       User      @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  tokenHash  String    @unique @map("token_hash") @db.Char(64)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(3)
+  consumedAt DateTime? @map("consumed_at") @db.Timestamptz(3)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("email_verification_tokens")
+}
+
+enum PlatformAction {
+  read_identity
+  list_tenants
+  provision
+  recover
+  read_tenant
+  list_tenant_status
+  change_tenant_status
+  list_plans
+  create_plan
+  change_plan
+  archive_plan
+  list_subscriptions
+  read_subscription
+  create_subscription
+  renew_subscription
+  cancel_subscription
+  list_payments
+  record_payment
+  void_payment
+  list_tenant_audit
+  create_loyalty_program
+  edit_loyalty_draft
+  derive_loyalty_draft
+  publish_loyalty_version
+
+  @@map("platform_action")
+}
+
+enum PlatformResult {
+  success
+  unchanged
+  denied
+  error
+
+  @@map("platform_result")
+}
+
+model PlatformAdmin {
+  userId    String    @id @map("user_id") @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  grantedAt DateTime  @default(now()) @map("granted_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+
+  @@map("platform_admins")
+}
+
+model PlatformAuditEvent {
+  id          String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  actorId     String?        @map("actor_id") @db.Uuid
+  actor       User?          @relation("PlatformActor", fields: [actorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  targetId    String?        @map("target_id") @db.Uuid
+  target      User?          @relation("PlatformTarget", fields: [targetId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  operatorUid Int?           @map("operator_uid")
+  tenantId    String?        @map("tenant_id") @db.Uuid
+  resourceId  String?        @map("resource_id") @db.Uuid
+  action      PlatformAction
+  result      PlatformResult
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([actorId, createdAt])
+  @@index([targetId])
+  @@index([tenantId, createdAt, id])
+  @@map("platform_audit_events")
+}
+
+model TenantStatusEvent {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  tenant         Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  actorId        String   @map("actor_id") @db.Uuid
+  actor          User     @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  previousStatus String   @map("previous_status")
+  status         String
+  reason         String?
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([tenantId, createdAt, id])
+  @@map("tenant_status_events")
+}
+
+model SubscriptionPlan {
+  id               String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code             String         @unique
+  name             String
+  description      String
+  annualPriceMinor Int            @map("annual_price_minor")
+  currency         String         @db.Char(3)
+  archivedAt       DateTime?      @map("archived_at") @db.Timestamptz(3)
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+  subscriptions    Subscription[]
+
+  @@index([createdAt, id])
+  @@map("subscription_plans")
+}
+
+model Subscription {
+  id                 String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId           String           @map("tenant_id") @db.Uuid
+  tenant             Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  planId             String           @map("plan_id") @db.Uuid
+  plan               SubscriptionPlan @relation(fields: [planId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  amountMinor        Int              @map("amount_minor")
+  currency           String           @db.Char(3)
+  startsOn           DateTime         @map("starts_on") @db.Date
+  endsOn             DateTime         @map("ends_on") @db.Date
+  previousId         String?          @map("previous_id") @db.Uuid
+  previous           Subscription?    @relation("SubscriptionRenewal", fields: [tenantId, previousId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  renewals           Subscription[]   @relation("SubscriptionRenewal")
+  createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById        String           @map("created_by_id") @db.Uuid
+  createdBy          User             @relation("SubscriptionCreator", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  cancelledAt        DateTime?        @map("cancelled_at") @db.Timestamptz(3)
+  cancelledById      String?          @map("cancelled_by_id") @db.Uuid
+  cancelledBy        User?            @relation("SubscriptionCanceller", fields: [cancelledById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  cancellationReason String?          @map("cancellation_reason")
+  payments           ManualPayment[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, id, currency])
+  @@index([tenantId, startsOn, endsOn])
+  @@index([tenantId, previousId])
+  @@index([tenantId, createdAt, id])
+  @@map("subscriptions")
+}
+
+enum ManualPaymentMethod {
+  bank_transfer
+  cash
+  other
+
+  @@map("manual_payment_method")
+}
+
+model ManualPayment {
+  id                String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId          String              @map("tenant_id") @db.Uuid
+  subscriptionId    String              @map("subscription_id") @db.Uuid
+  subscription      Subscription        @relation(fields: [tenantId, subscriptionId, currency], references: [tenantId, id, currency], onDelete: Restrict, onUpdate: Restrict)
+  amountMinor       Int                 @map("amount_minor")
+  currency          String              @db.Char(3)
+  method            ManualPaymentMethod
+  methodDetail      String?             @map("method_detail")
+  externalReference String?             @map("external_reference")
+  paidOn            DateTime            @map("paid_on") @db.Date
+  note              String?
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  recordedById      String              @map("recorded_by_id") @db.Uuid
+  recordedBy        User                @relation("PaymentRecorder", fields: [recordedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  voidedAt          DateTime?           @map("voided_at") @db.Timestamptz(3)
+  voidedById        String?             @map("voided_by_id") @db.Uuid
+  voidedBy          User?               @relation("PaymentVoider", fields: [voidedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  voidReason        String?             @map("void_reason")
+
+  @@index([tenantId, subscriptionId, createdAt, id])
+  @@map("manual_payments")
+}
+
+model CommercialOperation {
+  tenantId    String   @map("tenant_id") @db.Uuid
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  key         String   @db.Uuid
+  fingerprint String   @db.Char(64)
+  resourceId  String   @map("resource_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@id([tenantId, key])
+  @@map("commercial_operations")
+}
+
+enum LoyaltyEngine {
+  STAMPS
+  POINTS
+
+  @@map("loyalty_engine")
+}
+
+model LoyaltyProgram {
+  id            String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String           @map("tenant_id") @db.Uuid
+  tenant        Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  engine        LoyaltyEngine
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  versions      LoyaltyVersion[]
+  consumerLinks ConsumerLink[]
+
+  @@unique([tenantId, id])
+  @@map("loyalty_programs")
+}
+
+model LoyaltyVersion {
+  id            String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String                   @map("tenant_id") @db.Uuid
+  programId     String                   @map("program_id") @db.Uuid
+  program       LoyaltyProgram           @relation(fields: [tenantId, programId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  number        Int
+  revision      String                   @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  configuration Json
+  publishedAt   DateTime?                @map("published_at") @db.Timestamptz(3)
+  publisherId   String?                  @map("publisher_id") @db.Uuid
+  publisher     TenantMembership?        @relation(fields: [tenantId, publisherId], references: [tenantId, userId], onDelete: Restrict, onUpdate: Restrict)
+  locations     LoyaltyVersionLocation[]
+  enrollments   ConsumerEnrollment[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, programId, id])
+  @@unique([tenantId, programId, number])
+  @@map("loyalty_versions")
+}
+
+model LoyaltyVersionLocation {
+  tenantId   String         @map("tenant_id") @db.Uuid
+  versionId  String         @map("version_id") @db.Uuid
+  locationId String         @map("location_id") @db.Uuid
+  version    LoyaltyVersion @relation(fields: [tenantId, versionId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  location   Location       @relation(fields: [tenantId, locationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([tenantId, versionId, locationId])
+  @@index([tenantId, locationId])
+  @@map("loyalty_version_locations")
+}
+
+model Consumer {
+  id          String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email       String               @unique
+  verifiedAt  DateTime             @map("verified_at") @db.Timestamptz(3)
+  enrollments ConsumerEnrollment[]
+  sessions    ConsumerSession[]
+
+  @@map("consumers")
+}
+
+model ConsumerEnrollment {
+  id         String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  consumerId String           @map("consumer_id") @db.Uuid
+  consumer   Consumer         @relation(fields: [consumerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  tenantId   String           @map("tenant_id") @db.Uuid
+  programId  String           @map("program_id") @db.Uuid
+  versionId  String           @map("version_id") @db.Uuid
+  version    LoyaltyVersion   @relation(fields: [tenantId, programId, versionId], references: [tenantId, programId, id], onDelete: Restrict, onUpdate: Restrict)
+  status     String           @default("active")
+  joinedAt   DateTime         @map("joined_at") @db.Timestamptz(3)
+  consent    ConsumerConsent?
+
+  @@unique([consumerId, programId])
+  @@index([tenantId, programId, versionId])
+  @@map("consumer_enrollments")
+}
+
+model ConsumerConsent {
+  enrollmentId String             @id @map("enrollment_id") @db.Uuid
+  enrollment   ConsumerEnrollment @relation(fields: [enrollmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  linkId       String             @unique @map("link_id") @db.Uuid
+  link         ConsumerLink       @relation(fields: [linkId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  notice       String
+  grantedAt    DateTime           @map("granted_at") @db.Timestamptz(3)
+
+  @@map("consumer_consents")
+}
+
+model ConsumerLink {
+  id          String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email       String
+  purpose     String
+  marketing   Boolean          @default(false)
+  tenantId    String?          @map("tenant_id") @db.Uuid
+  programId   String?          @map("program_id") @db.Uuid
+  program     LoyaltyProgram?  @relation(fields: [tenantId, programId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  tokenHash   String           @unique @map("token_hash") @db.Char(64)
+  requestedAt DateTime         @map("requested_at") @db.Timestamptz(3)
+  expiresAt   DateTime         @map("expires_at") @db.Timestamptz(3)
+  consumedAt  DateTime?        @map("consumed_at") @db.Timestamptz(3)
+  revokedAt   DateTime?        @map("revoked_at") @db.Timestamptz(3)
+  consent     ConsumerConsent?
+
+  @@index([email, purpose, programId])
+  @@map("consumer_links")
+}
+
+model ConsumerSession {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  consumerId String    @map("consumer_id") @db.Uuid
+  consumer   Consumer  @relation(fields: [consumerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  tokenHash  String    @unique @map("token_hash") @db.Char(64)
+  createdAt  DateTime  @map("created_at") @db.Timestamptz(3)
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(3)
+
+  @@index([consumerId])
+  @@map("consumer_sessions")
+}

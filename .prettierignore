@@ -1,0 +1,10 @@
+pnpm-lock.yaml
+next-env.d.ts
+docs/product/
+docs/reference/
+
+apps/api/generated/
+
+# Upstream Codex skills retain their published formatting.
+.agents/skills/frontend-app-builder/
+.agents/skills/frontend-testing-debugging/

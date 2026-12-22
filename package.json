@@ -1,0 +1,31 @@
+{
+  "name": "saas-fidelite",
+  "version": "0.0.0",
+  "private": true,
+  "packageManager": "pnpm@10.32.1",
+  "engines": {
+    "node": ">=22.22.0 <23"
+  },
+  "scripts": {
+    "dev": "pnpm ports:check web api && pnpm --parallel --filter './apps/*' run dev",
+    "lint": "eslint .",
+    "format:check": "prettier --check .",
+    "typecheck": "pnpm -r --workspace-concurrency=1 run typecheck",
+    "test": "pnpm -r --workspace-concurrency=1 run test",
+    "build": "pnpm -r --workspace-concurrency=1 run build",
+    "verify": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm build && pnpm test:db",
+    "ports:check": "node --env-file-if-exists=.env scripts/local.mjs check",
+    "db:up": "node --env-file-if-exists=.env scripts/local.mjs db",
+    "db:migrate": "pnpm --filter @fidelite/api db:migrate",
+    "db:status": "pnpm --filter @fidelite/api db:status",
+    "test:db": "pnpm --filter @fidelite/api test:db",
+    "platform:admin": "pnpm --filter @fidelite/api platform:admin"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.4",
+    "eslint": "9.39.4",
+    "prettier": "3.9.4",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.62.1"
+  }
+}
